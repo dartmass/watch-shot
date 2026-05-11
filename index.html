@@ -1,0 +1,727 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>WatchShot</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #111;
+      color: #fff;
+      font-family: Arial, sans-serif;
+      height: 100dvh;
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    /* ========== カメラ画面 ========== */
+    #camera-screen {
+      position: relative;
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+    }
+
+    #video {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+
+    #overlay {
+      position: absolute;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 16px 120px;
+      pointer-events: none;
+    }
+
+    #step-label {
+      background: rgba(0,0,0,0.55);
+      padding: 7px 18px;
+      border-radius: 20px;
+      font-size: 13px;
+      color: #ccc;
+      letter-spacing: 0.02em;
+    }
+
+    /* --- 時計フレーム --- */
+    #guide-frame {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    #guide-box {
+      width: 66vw;
+      height: 66vw;
+      max-width: 290px;
+      max-height: 290px;
+      border-radius: 50%;
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      /* 外側を暗くする */
+      box-shadow: 0 0 0 100vmax rgba(0,0,0,0.52);
+      /* ガイドリング */
+      border: 1.5px solid rgba(255,255,255,0.22);
+      transition: border-color 0.25s, box-shadow 0.25s;
+    }
+
+    #guide-box.detected {
+      border-color: rgba(76,255,114,0.75);
+      box-shadow: 0 0 0 100vmax rgba(0,0,0,0.52),
+                  0 0 22px 4px rgba(76,255,114,0.35);
+    }
+
+    /* 12/6/3/9時位置のティックマーク */
+    .tick {
+      position: absolute;
+      background: rgba(255,255,255,0.55);
+      border-radius: 1px;
+      transition: background 0.25s;
+    }
+    #guide-box.detected .tick { background: rgba(76,255,114,0.85); }
+
+    .tick.t12 { width: 2px; height: 16px; top: 10px;    left: 50%; transform: translateX(-50%); }
+    .tick.t6  { width: 2px; height: 16px; bottom: 10px; left: 50%; transform: translateX(-50%); }
+    .tick.t3  { height: 2px; width: 16px; right: 10px;  top: 50%;  transform: translateY(-50%); }
+    .tick.t9  { height: 2px; width: 16px; left: 10px;   top: 50%;  transform: translateY(-50%); }
+
+    #guide-icon {
+      font-size: 48px;
+      opacity: 0.2;
+      user-select: none;
+    }
+
+    #guide-text {
+      position: absolute;
+      bottom: -52px;
+      left: 50%;
+      transform: translateX(-50%);
+      white-space: nowrap;
+      background: rgba(0,0,0,0.65);
+      backdrop-filter: blur(6px);
+      -webkit-backdrop-filter: blur(6px);
+      padding: 8px 20px;
+      border-radius: 20px;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.01em;
+    }
+
+    /* ボトムバー */
+    #bottom-bar {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      padding: 20px 32px 44px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      background: linear-gradient(transparent, rgba(0,0,0,0.65));
+      pointer-events: all;
+    }
+
+    #skip-btn, #extra-info {
+      background: rgba(255,255,255,0.12);
+      border: 1px solid rgba(255,255,255,0.15);
+      color: #fff;
+      padding: 10px 18px;
+      border-radius: 22px;
+      font-size: 14px;
+      cursor: pointer;
+    }
+
+    #shutter-btn {
+      width: 74px;
+      height: 74px;
+      border-radius: 50%;
+      background: #fff;
+      border: 4px solid rgba(255,255,255,0.45);
+      cursor: pointer;
+      transition: transform 0.1s;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.4);
+    }
+    #shutter-btn:active { transform: scale(0.9); }
+
+    #video-btn {
+      width: 74px;
+      height: 74px;
+      border-radius: 50%;
+      background: #ff3b30;
+      border: 4px solid rgba(255,255,255,0.4);
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 28px;
+      box-shadow: 0 2px 12px rgba(0,0,0,0.4);
+    }
+    #video-btn.recording { animation: pulse 1s infinite; }
+    @keyframes pulse {
+      0%, 100% { box-shadow: 0 0 0 0 rgba(255,59,48,0.6); }
+      50%       { box-shadow: 0 0 0 14px rgba(255,59,48,0); }
+    }
+
+    #auto-indicator {
+      position: absolute;
+      top: 12px;
+      right: 16px;
+      font-size: 11px;
+      background: rgba(76,255,114,0.18);
+      border: 1px solid rgba(76,255,114,0.6);
+      color: #4cff72;
+      padding: 4px 11px;
+      border-radius: 10px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.3s;
+    }
+    #auto-indicator.show { opacity: 1; }
+
+    /* ========== 確認画面 ========== */
+    #confirm-screen {
+      display: none;
+      flex: 1;
+      position: relative;
+      background: #000;
+    }
+    #confirm-screen.active { display: flex; }
+
+    #preview-wrapper {
+      position: absolute;
+      inset: 0;
+    }
+
+    #preview-img, #preview-video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+    }
+
+    /* 写真の上に重なるフッター（常に見える） */
+    #confirm-footer {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      background: linear-gradient(transparent, rgba(0,0,0,0.82) 28%);
+      padding: 40px 20px 48px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+
+    #confirm-label {
+      font-size: 13px;
+      color: #888;
+      text-align: center;
+    }
+
+    .confirm-actions {
+      display: flex;
+      gap: 10px;
+    }
+
+    .confirm-actions button {
+      flex: 1;
+      padding: 15px;
+      border-radius: 14px;
+      font-size: 16px;
+      font-weight: bold;
+      border: none;
+      cursor: pointer;
+      letter-spacing: 0.01em;
+    }
+
+    #retake-btn { background: #2a2a2a; color: #fff; border: 1px solid #3a3a3a; }
+    #ok-btn     { background: #4cff72; color: #111; }
+
+    /* ========== 完了画面 ========== */
+    #done-screen {
+      display: none;
+      flex: 1;
+      flex-direction: column;
+      align-items: center;
+      padding: 24px;
+      gap: 16px;
+      overflow-y: auto;
+    }
+    #done-screen.active { display: flex; }
+    #done-screen h2 { font-size: 22px; }
+
+    .photo-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+      width: 100%;
+      max-width: 500px;
+    }
+
+    .photo-thumb {
+      position: relative;
+      aspect-ratio: 1;
+      border-radius: 10px;
+      overflow: hidden;
+      background: #222;
+    }
+    .photo-thumb img, .photo-thumb video {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+    }
+    .photo-thumb .thumb-label {
+      position: absolute;
+      bottom: 0; left: 0; right: 0;
+      background: rgba(0,0,0,0.6);
+      font-size: 10px;
+      padding: 3px 5px;
+      text-align: center;
+    }
+    .thumb-retake {
+      position: absolute;
+      top: 4px; right: 4px;
+      background: rgba(0,0,0,0.72);
+      color: #fff;
+      border: 1px solid rgba(255,255,255,0.3);
+      border-radius: 6px;
+      font-size: 10px;
+      padding: 3px 6px;
+      cursor: pointer;
+    }
+
+    #download-btn {
+      background: #4cff72;
+      color: #111;
+      border: none;
+      padding: 16px 40px;
+      border-radius: 14px;
+      font-size: 16px;
+      font-weight: bold;
+      cursor: pointer;
+      width: 100%;
+      max-width: 500px;
+    }
+
+    #restart-btn {
+      background: #222;
+      color: #fff;
+      border: 1px solid #333;
+      padding: 14px 40px;
+      border-radius: 14px;
+      font-size: 15px;
+      cursor: pointer;
+      width: 100%;
+      max-width: 500px;
+    }
+
+    canvas { display: none; }
+  </style>
+</head>
+<body>
+
+<!-- カメラ画面 -->
+<div id="camera-screen">
+  <video id="video" autoplay playsinline muted></video>
+  <canvas id="canvas"></canvas>
+
+  <div id="overlay">
+    <div id="step-label">ステップ 1 / 10</div>
+    <div id="guide-frame">
+      <div id="guide-box">
+        <span class="tick t12"></span>
+        <span class="tick t6"></span>
+        <span class="tick t3"></span>
+        <span class="tick t9"></span>
+        <div id="guide-icon">⌚</div>
+        <div id="guide-text">正面（文字盤）を見せてください</div>
+      </div>
+    </div>
+    <div></div>
+  </div>
+
+  <div id="auto-indicator">🟢 検出中...</div>
+
+  <div id="bottom-bar">
+    <button id="skip-btn">スキップ</button>
+    <button id="shutter-btn"></button>
+    <button id="extra-info">+追加</button>
+  </div>
+</div>
+
+<!-- 確認画面 -->
+<div id="confirm-screen">
+  <div id="preview-wrapper">
+    <img id="preview-img" />
+    <video id="preview-video" controls style="display:none;"></video>
+  </div>
+  <div id="confirm-footer">
+    <div id="confirm-label">この写真でOKですか？</div>
+    <div class="confirm-actions">
+      <button id="retake-btn">↩ 撮り直し</button>
+      <button id="ok-btn">OK ✓</button>
+    </div>
+  </div>
+</div>
+
+<!-- 完了画面 -->
+<div id="done-screen">
+  <div>🎉</div>
+  <h2>撮影完了！</h2>
+  <div class="photo-grid" id="photo-grid"></div>
+  <button id="download-btn">📥 まとめてダウンロード</button>
+  <button id="restart-btn">最初からやり直す</button>
+</div>
+
+<script>
+const STEPS = [
+  { label: "正面（文字盤）を見せてください",   icon: "⌚", type: "photo" },
+  { label: "斜め45度で見せてください",         icon: "↗️", type: "photo" },
+  { label: "側面（3時側）を見せてください",    icon: "▶️", type: "photo" },
+  { label: "側面（6時側）を見せてください",    icon: "🔽", type: "photo" },
+  { label: "裏蓋を見せてください",             icon: "🔄", type: "photo" },
+  { label: "ラグ（上側）を見せてください",     icon: "⬆️", type: "photo" },
+  { label: "ラグ（下側）を見せてください",     icon: "⬇️", type: "photo" },
+  { label: "バンドを見せてください",           icon: "📿", type: "photo" },
+  { label: "バックルを見せてください",         icon: "🔗", type: "photo" },
+  { label: "動画で全体を見せてください",       icon: "🎬", type: "video" },
+];
+
+let currentStep = 0;
+let captures = [];
+let stream = null;
+let mediaRecorder = null;
+let recordedChunks = [];
+let isRecording = false;
+let pendingCapture = null;
+let detectionTimer = null;
+let stableCount = 0;
+let prevGray = null;
+let retakeCaptureIndex = null;
+
+const video       = document.getElementById("video");
+const canvas      = document.getElementById("canvas");
+const ctx         = canvas.getContext("2d");
+
+const cameraScreen  = document.getElementById("camera-screen");
+const confirmScreen = document.getElementById("confirm-screen");
+const doneScreen    = document.getElementById("done-screen");
+
+const stepLabel     = document.getElementById("step-label");
+const guideBox      = document.getElementById("guide-box");
+const guideIcon     = document.getElementById("guide-icon");
+const guideText     = document.getElementById("guide-text");
+const shutterBtn    = document.getElementById("shutter-btn");
+const skipBtn       = document.getElementById("skip-btn");
+const extraBtn      = document.getElementById("extra-info");
+const autoIndicator = document.getElementById("auto-indicator");
+
+const previewImg    = document.getElementById("preview-img");
+const previewVideo  = document.getElementById("preview-video");
+const retakeBtn     = document.getElementById("retake-btn");
+const okBtn         = document.getElementById("ok-btn");
+
+const photoGrid   = document.getElementById("photo-grid");
+const downloadBtn = document.getElementById("download-btn");
+const restartBtn  = document.getElementById("restart-btn");
+
+async function startCamera() {
+  stream = await navigator.mediaDevices.getUserMedia({
+    video: { facingMode: "environment", width: { ideal: 1920 }, height: { ideal: 1080 } },
+    audio: false
+  });
+  video.srcObject = stream;
+}
+
+function showCameraForStep(stepIdx) {
+  const step = STEPS[stepIdx];
+  stepLabel.textContent = retakeCaptureIndex !== null
+    ? `撮り直し — ステップ ${stepIdx + 1}`
+    : `ステップ ${stepIdx + 1} / ${STEPS.length}`;
+  guideIcon.textContent = step.icon;
+  guideText.textContent = step.label;
+  guideBox.classList.remove("detected");
+  autoIndicator.classList.remove("show");
+
+  skipBtn.style.display  = retakeCaptureIndex !== null ? "none" : "block";
+  extraBtn.style.display = retakeCaptureIndex !== null ? "none" : "block";
+
+  const isVideo = step.type === "video";
+  shutterBtn.style.display = isVideo ? "none" : "block";
+
+  let vb = document.getElementById("video-btn");
+  if (isVideo) {
+    if (!vb) {
+      vb = document.createElement("button");
+      vb.id = "video-btn";
+      vb.innerHTML = "⏺";
+      vb.onclick = toggleRecording;
+      shutterBtn.parentNode.insertBefore(vb, shutterBtn.nextSibling);
+    }
+    vb.style.display = "flex";
+  } else {
+    if (vb) vb.style.display = "none";
+    startDetection();
+  }
+}
+
+function updateStep() {
+  showCameraForStep(currentStep);
+}
+
+function startDetection() {
+  clearInterval(detectionTimer);
+  stableCount = 0;
+  prevGray = null;
+
+  detectionTimer = setInterval(() => {
+    if (confirmScreen.classList.contains("active")) return;
+
+    const w = video.videoWidth || 640;
+    const h = video.videoHeight || 480;
+    canvas.width = w;
+    canvas.height = h;
+    ctx.drawImage(video, 0, 0);
+
+    const size = Math.floor(Math.min(w, h) * 0.35);
+    const x0 = Math.floor(w / 2 - size / 2);
+    const y0 = Math.floor(h / 2 - size / 2);
+    const data = ctx.getImageData(x0, y0, size, size).data;
+
+    const gray = new Uint8Array(size * size);
+    for (let i = 0; i < size * size; i++) {
+      gray[i] = (data[i*4] + data[i*4+1] + data[i*4+2]) / 3;
+    }
+
+    let edgeCount = 0;
+    for (let y = 1; y < size - 1; y++) {
+      for (let x = 1; x < size - 1; x++) {
+        const idx = y * size + x;
+        const dx = Math.abs(gray[idx + 1] - gray[idx - 1]);
+        const dy = Math.abs(gray[idx + size] - gray[idx - size]);
+        if (dx + dy > 30) edgeCount++;
+      }
+    }
+    const hasEdges = edgeCount / (size * size) > 0.04;
+
+    let isStable = false;
+    if (prevGray) {
+      let diff = 0, count = 0;
+      for (let i = 0; i < gray.length; i += 8) {
+        diff += Math.abs(gray[i] - prevGray[i]);
+        count++;
+      }
+      isStable = (diff / count) < 6;
+    }
+    prevGray = gray.slice();
+
+    const detected = hasEdges && isStable;
+
+    if (detected) {
+      stableCount++;
+      autoIndicator.classList.add("show");
+      guideBox.classList.add("detected");
+      if (stableCount >= 10) {
+        clearInterval(detectionTimer);
+        autoIndicator.classList.remove("show");
+        stableCount = 0;
+        takePhoto();
+      }
+    } else {
+      stableCount = 0;
+      guideBox.classList.remove("detected");
+      autoIndicator.classList.remove("show");
+    }
+  }, 200);
+}
+
+function takePhoto() {
+  clearInterval(detectionTimer);
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  ctx.drawImage(video, 0, 0);
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+  const stepIdx = retakeCaptureIndex !== null
+    ? captures[retakeCaptureIndex].stepIndex : currentStep;
+  pendingCapture = { type: "photo", data: dataUrl, label: STEPS[stepIdx].label };
+  showConfirm();
+}
+
+function showConfirm() {
+  cameraScreen.style.display = "none";
+  confirmScreen.classList.add("active");
+  if (pendingCapture.type === "photo") {
+    previewImg.src = pendingCapture.data;
+    previewImg.style.display = "block";
+    previewVideo.style.display = "none";
+  } else {
+    const blob = new Blob(recordedChunks, { type: "video/mp4" });
+    previewVideo.src = URL.createObjectURL(blob);
+    previewVideo.style.display = "block";
+    previewImg.style.display = "none";
+    pendingCapture.blob = blob;
+  }
+}
+
+function toggleRecording() {
+  const btn = document.getElementById("video-btn");
+  if (!isRecording) {
+    recordedChunks = [];
+    const videoStream = new MediaStream(stream.getVideoTracks());
+    mediaRecorder = new MediaRecorder(videoStream, { mimeType: "video/mp4" });
+    mediaRecorder.ondataavailable = e => { if (e.data.size > 0) recordedChunks.push(e.data); };
+    mediaRecorder.onstop = () => {
+      const stepIdx = retakeCaptureIndex !== null
+        ? captures[retakeCaptureIndex].stepIndex : currentStep;
+      pendingCapture = { type: "video", label: STEPS[stepIdx].label };
+      showConfirm();
+    };
+    mediaRecorder.start();
+    isRecording = true;
+    btn.innerHTML = "⏹";
+    btn.classList.add("recording");
+  } else {
+    mediaRecorder.stop();
+    isRecording = false;
+    btn.innerHTML = "⏺";
+    btn.classList.remove("recording");
+  }
+}
+
+function nextStep(skip = false) {
+  if (retakeCaptureIndex !== null) {
+    if (!skip && pendingCapture) {
+      const origStepIdx = captures[retakeCaptureIndex].stepIndex;
+      captures[retakeCaptureIndex] = { ...pendingCapture, stepIndex: origStepIdx };
+    }
+    retakeCaptureIndex = null;
+    pendingCapture = null;
+    confirmScreen.classList.remove("active");
+    cameraScreen.style.display = "none";
+    showDone();
+    return;
+  }
+
+  if (!skip && pendingCapture) {
+    captures.push({ ...pendingCapture, stepIndex: currentStep });
+  }
+  pendingCapture = null;
+  currentStep++;
+
+  if (currentStep >= STEPS.length) {
+    showDone();
+    return;
+  }
+
+  confirmScreen.classList.remove("active");
+  cameraScreen.style.display = "flex";
+  updateStep();
+}
+
+function startRetake(captureIdx) {
+  retakeCaptureIndex = captureIdx;
+  doneScreen.classList.remove("active");
+  cameraScreen.style.display = "flex";
+  showCameraForStep(captures[captureIdx].stepIndex);
+}
+
+function showDone() {
+  confirmScreen.classList.remove("active");
+  cameraScreen.style.display = "none";
+  doneScreen.classList.add("active");
+  clearInterval(detectionTimer);
+  skipBtn.style.display  = "block";
+  extraBtn.style.display = "block";
+
+  photoGrid.innerHTML = "";
+  captures.forEach((c, i) => {
+    const div = document.createElement("div");
+    div.className = "photo-thumb";
+
+    if (c.type === "photo") {
+      const img = document.createElement("img");
+      img.src = c.data;
+      div.appendChild(img);
+    } else {
+      const vid = document.createElement("video");
+      vid.src = URL.createObjectURL(c.blob);
+      vid.muted = true;
+      div.appendChild(vid);
+    }
+
+    const lbl = document.createElement("div");
+    lbl.className = "thumb-label";
+    lbl.textContent = c.label.slice(0, 10);
+    div.appendChild(lbl);
+
+    const rtBtn = document.createElement("button");
+    rtBtn.className = "thumb-retake";
+    rtBtn.textContent = "撮り直し";
+    rtBtn.onclick = () => startRetake(i);
+    div.appendChild(rtBtn);
+
+    photoGrid.appendChild(div);
+  });
+}
+
+extraBtn.addEventListener("click", () => {
+  clearInterval(detectionTimer);
+  canvas.width = video.videoWidth;
+  canvas.height = video.videoHeight;
+  ctx.drawImage(video, 0, 0);
+  const dataUrl = canvas.toDataURL("image/jpeg", 0.92);
+  pendingCapture = { type: "photo", data: dataUrl, label: "追加撮影" };
+  showConfirm();
+});
+
+shutterBtn.addEventListener("click", takePhoto);
+skipBtn.addEventListener("click", () => nextStep(true));
+
+retakeBtn.addEventListener("click", () => {
+  pendingCapture = null;
+  confirmScreen.classList.remove("active");
+  cameraScreen.style.display = "flex";
+  if (retakeCaptureIndex !== null) {
+    showCameraForStep(captures[retakeCaptureIndex].stepIndex);
+  } else {
+    updateStep();
+  }
+});
+
+okBtn.addEventListener("click", () => nextStep(false));
+
+downloadBtn.addEventListener("click", async () => {
+  for (let i = 0; i < captures.length; i++) {
+    const c = captures[i];
+    const ext = c.type === "video" ? "mp4" : "jpg";
+    const name = `watch_${String(i + 1).padStart(2, "0")}_${c.label.replace(/[^\w぀-鿿]/g, "_")}.${ext}`;
+    const a = document.createElement("a");
+    a.href = c.type === "photo" ? c.data : URL.createObjectURL(c.blob);
+    a.download = name;
+    a.click();
+    await new Promise(r => setTimeout(r, 300));
+  }
+});
+
+restartBtn.addEventListener("click", () => {
+  currentStep = 0;
+  captures = [];
+  pendingCapture = null;
+  retakeCaptureIndex = null;
+  doneScreen.classList.remove("active");
+  cameraScreen.style.display = "flex";
+  updateStep();
+});
+
+startCamera().then(() => updateStep());
+</script>
+</body>
+</html>
